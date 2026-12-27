@@ -403,6 +403,27 @@ Both commands use random weights and audio with a fixed seed. Use
 into this backend's model store. Timing includes returning each output to
 the CPU and excludes model loading, conversion and whole-song processing.
 
+### Four-minute separation benchmark
+
+To run the worker on the full duration that Settings estimates, provide the
+directory containing the existing LumaBeat `bs_roformer_sw.safetensors` and
+`bs_roformer_sw_config.json` files. Use a trusted copy of the model.
+
+```sh
+uv run --frozen --extra mlx python -m scripts.bench_roformer_song /path/to/bs-roformer-sw
+```
+
+This generates four minutes with the same deterministic signal generator
+that Settings uses for its 12-second test. A separate process per backend
+runs two worker jobs on that WAV, first MPS and then MLX. The first job
+loads the checkpoint. The second reuses the worker's cached Torch model.
+Both MLX jobs include conversion. Timing covers decoding through six WAV
+writes, excluding process launch, unrelated Demucs startup and downstream
+analysis. The script checks for MLX fallback and compares each pair of WAVs
+before the temporary audio directory is removed. Allow about 1 GiB of free
+disk space. Output differences measure backend agreement on this signal,
+not separation quality on music.
+
 ## All-In-One (automatic song sections)
 
 - **Runtime**: `all-in-one-infer` 3.x, the cross-platform inference fork of
