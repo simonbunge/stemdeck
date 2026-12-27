@@ -150,6 +150,11 @@ def test_user_pass_restarts_with_same_model_on_mps(monkeypatch):
     monkeypatch.setattr(models, "get_user", lambda *args: model)
     monkeypatch.setattr(mlx_roformer, "enabled", lambda device: True)
     monkeypatch.setattr(mlx_roformer, "prepare", lambda *args: object())
+
+    def cleanup():
+        raise RuntimeError("driver cleanup failed")
+
+    monkeypatch.setattr(mlx_roformer, "release_cache", cleanup)
     mix = torch.ones(2, 50)
 
     def run(loaded, wav, device, spec, progress, stems, *, forward=None):

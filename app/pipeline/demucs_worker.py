@@ -360,7 +360,11 @@ def _try_mlx(
         return None
     finally:
         del forward
-        mlx_roformer.release_cache()
+        try:
+            mlx_roformer.release_cache()
+        except Exception as exc:
+            # Cleanup must never turn a backend retry into a model failure.
+            _say(f"@@MLX@@cache cleanup failed ({type(exc).__name__})")
     _say("@@MLX@@completed on MLX GPU")
     return result
 
