@@ -364,6 +364,45 @@ run has no memory cap of its own; the parameter limit is the guard there.
 **Removing** a model deletes its files and sets every stem that used it back to
 "Auto".
 
+## Experimental MLX execution on Apple Silicon
+
+For a source checkout with native arm64 Python and a Metal-capable Mac, run
+
+```sh
+uv sync --frozen --extra mlx --extra dev
+STEMDECK_MLX_ROFORMER=1 ./run.sh start
+```
+
+Select MPS (or Auto when it picks MPS) and an existing BS-RoFormer or
+Mel-Band RoFormer, including Kim. The flag leaves the Auto model choices
+alone. The standard desktop runtime does not include this optional extra.
+Restart without the flag to return to PyTorch. CPU jobs are unaffected.
+
+The worker converts validated weights in memory once per pass. It uses the
+same input STFT as PyTorch to preserve the response to padding and silence.
+MLX runs the network and inverse transform. StemDeck still chooses the
+chunks, blends them and builds Other. No additional checkpoints are fetched
+or written. The device field continues to describe the worker. Look for
+`completed on MLX GPU` in the backend log to verify an accelerated pass.
+
+If conversion, execution or validation fails, the pass starts over with
+the same weights on PyTorch MPS before the normal recovery policy applies.
+Configurations with custom rotary frequencies, skip connections, normalized
+STFT, differing window and FFT sizes or chunks that do not span a whole
+number of hops stay on PyTorch.
+
+To compare warm batches with identical inputs on both backends, run
+
+```sh
+uv run --frozen --extra mlx python -m scripts.bench_roformer_mlx --sw-size --runs 5
+uv run --frozen --extra mlx python -m scripts.bench_roformer_mlx --kim-size --runs 5
+```
+
+Both commands use random weights and audio with a fixed seed. Use
+`--model-id user_…` instead of a size flag for a model already imported
+into this backend's model store. Timing includes returning each output to
+the CPU and excludes model loading, conversion and whole-song processing.
+
 ## All-In-One (automatic song sections)
 
 - **Runtime**: `all-in-one-infer` 3.x, the cross-platform inference fork of

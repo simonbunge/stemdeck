@@ -541,6 +541,9 @@ def _run_worker(
                     sweeps = max(1, min(64, int(count))) if count.isdigit() else 1
                     sweep, last_pct = 0, -1
                     continue
+                if line.startswith("@@MLX@@"):
+                    logger.info("[%s] RoFormer %s: %s", job.id, phase_model, line[len("@@MLX@@") :])
+                    continue
                 if line.startswith("@@SCALE@@"):
                     logger.info(
                         "[%s] stems scaled down by %s to fit, the same for every stem",

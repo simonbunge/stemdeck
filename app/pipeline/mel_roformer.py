@@ -597,12 +597,15 @@ def separate(
     spec: RoformerSpec,
     progress: ProgressFn | None = None,
     stems: Sequence[str] | None = None,
+    *,
+    forward: Callable[[Any], Any] | None = None,
 ) -> dict[str, Any]:
     """The stems of ``mix`` (channels x samples, float, 44.1 kHz) that
     ``spec`` maps to outputs, each the shape of ``mix``, on the CPU, in
     float32. ``stems`` limits them to the ones asked for (the stems a plan
     assigned this model), so no other output is kept. ``progress`` gets
-    0..100 as chunks finish."""
+    0..100 as chunks finish. An optional forward accepts CPU batches and returns
+    CPU tensors in the same layout as the PyTorch model."""
     import torch
 
     wanted = [s for s in (stems if stems is not None else spec.outputs) if s in spec.outputs]
@@ -624,8 +627,8 @@ def separate(
     with torch.no_grad(), contiguous_sdpa(is_rocm(device)), autocast(device):
         for i in range(0, len(starts), spec.batch):
             group = starts[i : i + spec.batch]
-            batch = torch.stack([x[:, s : s + chunk] for s in group]).to(device)
-            y = model(batch)
+            batch = torch.stack([x[:, s : s + chunk] for s in group])
+            y = forward(batch) if forward is not None else model(batch.to(device))
             # (batch, stems, channels, samples), or (batch, channels,
             # samples) from a model with one output.
             if y.ndim == 4:

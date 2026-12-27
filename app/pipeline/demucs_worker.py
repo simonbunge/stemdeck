@@ -340,12 +340,40 @@ class Models:
 _engine = stem_models.engine_of
 
 
+def _try_mlx(
+    model: Any, wav: Any, device: str, spec: Any, stems: tuple[str, ...]
+) -> dict[str, Any] | None:
+    """Try one complete pass. On failure start over with the same Torch model."""
+    from app.pipeline import mel_roformer, mlx_roformer
+
+    if not mlx_roformer.enabled(device):
+        return None
+    forward = None
+    try:
+        forward = mlx_roformer.prepare(model, spec)
+        result = mel_roformer.separate(model, wav, device, spec, _percent, stems, forward=forward)
+        if not all(bool(audio.isfinite().all()) for audio in result.values()):
+            raise ValueError("non-finite MLX output")
+    except Exception as exc:  # optional acceleration must not trigger model substitution
+        _say(f"@@MLX@@retrying with PyTorch MPS ({type(exc).__name__})")
+        _say("@@SWEEPS@@1")
+        return None
+    finally:
+        del forward
+        mlx_roformer.release_cache()
+    _say("@@MLX@@completed on MLX GPU")
+    return result
+
+
 def _mel_roformer_pass(model: Any, wav: Any, device: str, samplerate: int) -> Any:
     from app.pipeline import mel_roformer
 
     if samplerate != mel_roformer.SAMPLE_RATE or wav.shape[0] != mel_roformer.CHANNELS:
         raise ValueError("the vocal model needs 44.1 kHz stereo audio")
     _say("@@SWEEPS@@1")
+    result = _try_mlx(model, wav, device, mel_roformer.KIM_SPEC, ("vocals",))
+    if result is not None:
+        return result["vocals"]
     model.to(device)
     try:
         return mel_roformer.separate_vocals(model, wav, device, _percent)
@@ -384,6 +412,9 @@ def _user_pass(
             raise mel_roformer.UserModelError("unsupported_audio", "it needs 44.1 kHz stereo audio")
         model = models.get_user(model_id, spec, file)
         _say("@@SWEEPS@@1")
+        result = _try_mlx(model, wav, device, spec, stems)
+        if result is not None:
+            return result
         model.to(device)
         try:
             separated = mel_roformer.separate(model, wav, device, spec, _percent, stems)
