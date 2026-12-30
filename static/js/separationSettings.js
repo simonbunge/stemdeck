@@ -91,6 +91,7 @@ export const SETTINGS_ANSWER_EVENT = "stemdeck:settings-answer";
 export const SEPARATION_FIELDS = [
   "demucs_device", "demucs_devices_available", "demucs_device_resolved", "demucs_device_why",
   "device_diagnostics", "gpu_backend", "torch_error", "separation_quality",
+  "mlx_roformer", "mlx_roformer_available",
   "idle_unload_minutes", "idle_unload_minutes_max",
   "stem_models", "stem_models_resolved", "stem_models_recommended", "stem_models_reason",
   "stem_model_catalog", "stem_models_vram_mb", "speed_test",

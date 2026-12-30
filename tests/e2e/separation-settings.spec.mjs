@@ -44,7 +44,7 @@ function stemFields(machine, saved) {
   }));
   return {
     demucs_device_resolved: machine.device,
-    demucs_devices_available: machine.device === "cuda" ? ["cuda", "cpu"] : ["cpu"],
+    demucs_devices_available: machine.device === "cpu" ? ["cpu"] : [machine.device, "cpu"],
     separation_quality: "standard",
     stem_models: { ...saved },
     stem_models_resolved: resolved,
@@ -67,24 +67,25 @@ function stemFields(machine, saved) {
  * change is answered here and recorded in `posts`; `failSaves` refuses them.
  */
 async function stubMachine(page, machine, { failSaves = false } = {}) {
-  const state = { machine: { ...machine }, saved: Object.fromEntries(STEMS5.map((s) => [s, "auto"])), posts: [], base: null };
+  const state = { machine: { ...machine }, saved: Object.fromEntries(STEMS5.map((s) => [s, "auto"])), posts: [], base: null, mlx: false };
   await page.route(/\/api\/my-models(\/.*)?$/, (route) => route.fulfill({ status: 404, json: { detail: "Not Found" } }));
   await page.route("**/api/settings", async (route) => {
     const req = route.request();
     if (req.method() === "GET") {
       return fulfillFromServer(route, (json, res) => {
         state.base = json;
-        return { response: res, json: { ...state.base, ...stemFields(state.machine, state.saved) } };
+        return { response: res, json: { ...state.base, ...stemFields(state.machine, state.saved), mlx_roformer: state.mlx, mlx_roformer_available: !!machine.mlxAvailable } };
       });
     }
     const body = JSON.parse(req.postData() || "{}");
-    if (!("stem_models" in body) && !("demucs_device" in body)) return route.continue();
+    if (!("stem_models" in body) && !("demucs_device" in body) && !("mlx_roformer" in body)) return route.continue();
     state.posts.push(body);
     if (failSaves) return route.fulfill({ status: 500, json: { detail: "stubbed failure" } });
     if (body.stem_models) Object.assign(state.saved, body.stem_models);
+    if ("mlx_roformer" in body) state.mlx = body.mlx_roformer;
     if (body.demucs_device) state.machine.device = body.demucs_device === "auto" ? machine.device : body.demucs_device;
     const fields = stemFields(state.machine, state.saved);
-    return route.fulfill({ json: { ...state.base, ...fields, demucs_device: body.demucs_device ?? state.base?.demucs_device } });
+    return route.fulfill({ json: { ...state.base, ...fields, demucs_device: body.demucs_device ?? state.base?.demucs_device, mlx_roformer: state.mlx, mlx_roformer_available: !!machine.mlxAvailable } });
   });
   return state;
 }
@@ -100,6 +101,44 @@ async function openSeparation(page) {
 const pane = (page) => page.locator('.settings-pane[data-pane="separation"]');
 const select = (page, stem) => page.locator(`select.set-stem-model[data-stem="${stem}"]`);
 const msg = (page) => page.locator(".stem-models-msg");
+
+test("MLX is hidden when unavailable", async ({ page }) => {
+  await stubMachine(page, { device: "cpu", mlxAvailable: false });
+  await openSeparation(page);
+  await expect(page.locator(".mlx-roformer-row")).toBeHidden();
+});
+
+test("MLX is opt-in, persists on reload, and preserves model and device choices", async ({ page }) => {
+  const state = await stubMachine(page, { device: "mps", mlxAvailable: true });
+  await openSeparation(page);
+  const checkbox = page.locator(".set-mlx-roformer");
+  await expect(checkbox).toBeVisible();
+  await expect(checkbox).not.toBeChecked();
+  const device = await page.locator(".set-demucs-device").inputValue();
+  const vocals = await select(page, "vocals").inputValue();
+  await checkbox.check();
+  await expect.poll(() => state.posts.at(-1)).toEqual({ mlx_roformer: true });
+  await expect(checkbox).toBeChecked();
+  await expect(page.locator(".set-demucs-device")).toHaveValue(device);
+  await expect(select(page, "vocals")).toHaveValue(vocals);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("#settingsBtn").click();
+  await page.locator('.settings-tab[data-tab="separation"]').click();
+  await expect(checkbox).toBeChecked();
+  await checkbox.uncheck();
+  await expect.poll(() => state.posts.at(-1)).toEqual({ mlx_roformer: false });
+  await expect(checkbox).not.toBeChecked();
+});
+
+test("a failed MLX save restores the previous setting", async ({ page }) => {
+  const state = await stubMachine(page, { device: "mps", mlxAvailable: true }, { failSaves: true });
+  await openSeparation(page);
+  const checkbox = page.locator(".set-mlx-roformer");
+  await checkbox.check();
+  await expect.poll(() => state.posts.at(-1)).toEqual({ mlx_roformer: true });
+  await expect(checkbox).not.toBeChecked();
+  await expect(page.locator(".mlx-roformer-msg")).toBeVisible();
+});
 
 test("Separation is the tab after General and holds the device, quality and idle rows", async ({ page }) => {
   await stubMachine(page, { device: "cuda" });

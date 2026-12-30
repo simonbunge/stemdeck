@@ -16,12 +16,13 @@ from types import SimpleNamespace
 import numpy as np
 import soundfile as sf
 
-from app.core import speed_test, stem_models, user_model_format
+from app.core import mac_hardware, speed_test, stem_models, user_model_format
 from app.core.config import (
     DEMUCS_MODEL,
     MAX_USER_MODEL_CONFIG_BYTES,
     MAX_USER_MODEL_PARAMS,
     STEM_NAMES,
+    available_torch_devices,
 )
 from app.pipeline import demucs_worker, speed_test_worker
 
@@ -81,6 +82,8 @@ def main() -> None:
     parser.add_argument("--worker", choices=["mps", "mlx"], help=argparse.SUPPRESS)
     parser.add_argument("--work", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if not mac_hardware.mlx_roformer_available(available_torch_devices()):
+        parser.error("Use native Apple Silicon on macOS 14+ with MPS and the MLX packages")
     if args.worker:
         measure(args.folder, args.work, args.worker)
         return

@@ -7,21 +7,16 @@ crossfades, output selection and gain. No MLX imports during worker startup.
 from __future__ import annotations
 
 import os
-import platform
 import sys
 from collections.abc import Callable
 from typing import Any
 
+from app.core.mac_hardware import supports_mlx
 from app.pipeline.mel_roformer import RoformerSpec
 
 
 def enabled(device: str) -> bool:
-    return (
-        device == "mps"
-        and sys.platform == "darwin"
-        and platform.machine() == "arm64"
-        and os.environ.get("STEMDECK_MLX_ROFORMER") == "1"
-    )
+    return device == "mps" and os.environ.get("STEMDECK_MLX_ROFORMER") == "1" and supports_mlx()
 
 
 def release_cache() -> None:

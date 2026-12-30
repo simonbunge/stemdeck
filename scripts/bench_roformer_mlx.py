@@ -16,6 +16,7 @@ import time
 
 import torch
 
+from app.core.mac_hardware import mlx_roformer_available
 from app.pipeline import mel_roformer, mlx_roformer
 
 
@@ -66,6 +67,8 @@ def main() -> None:
         parser.error("runs and warmups must be positive")
     if not torch.backends.mps.is_available():
         parser.error("PyTorch MPS is unavailable")
+    if not mlx_roformer_available(["mps"]):
+        parser.error("MLX requires native Apple Silicon, macOS 14+ and the optional MLX packages")
 
     torch.manual_seed(173)
     if args.model_id:

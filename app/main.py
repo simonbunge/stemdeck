@@ -28,7 +28,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.router import router
 from app.core import config as app_config
-from app.core import csrf, memory, models_location, stem_models, tls_listener
+from app.core import csrf, mac_hardware, memory, models_location, stem_models, tls_listener
 from app.core.compression import COMPRESS_LEVEL, MINIMUM_SIZE, TextGZipMiddleware
 from app.core.config import (
     ACOUSTID_CHECK_KEY,
@@ -101,6 +101,7 @@ from app.core.settings import (
     get_master_volume_db,
     get_max_duration_sec,
     get_max_upload_mb,
+    get_mlx_roformer,
     get_models_dir,
     get_online_sources,
     get_playlist_max_items,
@@ -134,6 +135,7 @@ from app.core.settings import (
     set_max_duration_sec,
     set_max_upload_mb,
     set_midi_setting,
+    set_mlx_roformer,
     set_online_sources,
     set_playlist_max_items,
     set_port,
@@ -613,6 +615,7 @@ def _stem_models_payload(device: str) -> dict[str, object]:
 
 def _settings_payload() -> dict[str, object]:
     devices = available_torch_devices()
+    mlx_available = mac_hardware.mlx_roformer_available(devices)
     why = cpu_reason()
     # The device the next job runs on, as the device row shows it, so the
     # model rows recommend for the same device.
@@ -648,6 +651,8 @@ def _settings_payload() -> dict[str, object]:
         "video_max_height": get_video_max_height(),
         "export_sample_rate": get_export_sample_rate(),
         "separation_quality": get_separation_quality(),
+        "mlx_roformer_available": mlx_available,
+        "mlx_roformer": mlx_available and get_mlx_roformer(),
         # Idle minutes before the separation worker and the beat model unload
         # (#975), 0 for never; the ceiling so the field can say it.
         "idle_unload_minutes": get_idle_unload_minutes(),
@@ -835,6 +840,13 @@ async def update_settings(request: Request) -> dict[str, object]:
             status_code=422,
             detail="master_volume_db must be a number from -60 to 6",
         )
+    if "mlx_roformer" in body:
+        if not isinstance(body["mlx_roformer"], bool):
+            raise HTTPException(status_code=422, detail="mlx_roformer must be true or false")
+        if body["mlx_roformer"] and not mac_hardware.mlx_roformer_available(
+            await asyncio.to_thread(available_torch_devices)
+        ):
+            raise HTTPException(status_code=422, detail="MLX RoFormer is unavailable")
     if "deformer_cpu" in body and not isinstance(body["deformer_cpu"], bool):
         raise HTTPException(status_code=422, detail="deformer_cpu must be true or false")
     for kind in DEFORMER_LIMIT_KINDS:
@@ -978,6 +990,15 @@ async def update_settings(request: Request) -> dict[str, object]:
         except ValueError as e:
             # A model that stopped being available since the check above.
             raise HTTPException(status_code=422, detail=str(e)) from None
+    if "mlx_roformer" in body:
+        from app.pipeline.separate import unload_if_mlx_changed
+
+        try:
+            changed = set_mlx_roformer(body["mlx_roformer"])
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from None
+        if changed:
+            await asyncio.to_thread(unload_if_mlx_changed)
     # Off the event loop: the payload can run nvidia-smi (app/core/device_reason.py).
     return await asyncio.to_thread(_settings_payload)
 

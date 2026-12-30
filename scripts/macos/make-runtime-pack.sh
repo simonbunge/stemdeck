@@ -128,6 +128,21 @@ uv pip install --system --python "$PYTHON_DIR/bin/python" pip setuptools wheel
 SETUPTOOLS_SCM_PRETEND_VERSION="${VERSION#v}" \
   uv pip install --system --python "$PYTHON_DIR/bin/python" "$REPO_ROOT"
 
+# The MLX backend is packaged only for the native Apple Silicon runtime. The
+# explicit macOS 14 wheels also let the app keep launching on macOS 13, where
+# the backend is disabled before import.
+if [[ "$ARCH" == "arm64" ]]; then
+  echo "==> Installing pinned MLX backend"
+  if [[ "$(/usr/bin/sw_vers -productVersion | cut -d. -f1)" -lt 14 ]]; then
+    echo "ERROR: building the arm64 runtime with MLX requires macOS 14 or newer." >&2
+    exit 1
+  fi
+  uv pip install --system --python "$PYTHON_DIR/bin/python" \
+    --no-deps --require-hashes \
+    -r "$REPO_ROOT/packaging/macos/requirements-mlx.txt"
+  uv pip check --system --python "$PYTHON_DIR/bin/python"
+fi
+
 echo "==> Verifying stdlib and imports"
 PYTHON_DIR="$PYTHON_DIR" PYTHONHOME="$PYTHON_DIR" ARCH="$ARCH" "$PYTHON_DIR/bin/python" - <<'PY'
 import importlib, os, pathlib, sys
@@ -151,6 +166,13 @@ if os.environ.get("ARCH") != "x64":
 for package in packages:
     importlib.import_module(package)
     print(f"  OK {package}")
+# Check module resolution without initializing Metal on a headless build host.
+if os.environ.get("ARCH") == "arm64":
+    from importlib.util import find_spec
+    for name in ("mlx.core", "mlx_audio_io", "mlx_audio_separator", "mlx_spectro"):
+        if find_spec(name) is None:
+            raise RuntimeError(f"missing MLX module: {name}")
+        print(f"  OK {name}")
 PY
 
 echo "==> Staging backend"

@@ -40,6 +40,28 @@ def intel_mac_build() -> bool:
     return sys.platform == "darwin" and platform.machine() == "x86_64"
 
 
+def supports_mlx() -> bool:
+    """The bundled Metal wheels require a native arm64 process on macOS 14+."""
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        return False
+    major = platform.mac_ver()[0].partition(".")[0]
+    return major.isdecimal() and int(major) >= 14
+
+
+def mlx_roformer_available(devices: list[str]) -> bool:
+    """Check the optional install without loading Metal in the web server."""
+    if "mps" not in devices or not supports_mlx():
+        return False
+    from importlib.metadata import PackageNotFoundError, distribution
+
+    try:
+        for name in ("mlx", "mlx-metal", "mlx-audio-io", "mlx-audio-separator", "mlx-spectro"):
+            distribution(name)
+    except PackageNotFoundError:
+        return False
+    return True
+
+
 def _sysctl_flag(name: str) -> bool | None:
     """A macOS sysctl integer read as a flag: True or False, or None when the
     key does not exist on this Mac or could not be read."""

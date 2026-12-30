@@ -3,6 +3,7 @@
 import pytest
 import torch
 
+from app.core import mac_hardware
 from app.pipeline import demucs_worker, mel_roformer, mlx_roformer
 
 
@@ -20,10 +21,21 @@ from app.pipeline import demucs_worker, mel_roformer, mlx_roformer
 def test_mlx_is_explicit_and_only_on_native_apple_gpu(
     monkeypatch, system, machine, device, setting, expected
 ):
-    monkeypatch.setattr(mlx_roformer.sys, "platform", system)
-    monkeypatch.setattr(mlx_roformer.platform, "machine", lambda: machine)
+    monkeypatch.setattr(mac_hardware.sys, "platform", system)
+    monkeypatch.setattr(mac_hardware.platform, "machine", lambda: machine)
+    monkeypatch.setattr(mac_hardware.platform, "mac_ver", lambda: ("14.0", (), "arm64"))
     monkeypatch.setenv("STEMDECK_MLX_ROFORMER", setting)
     assert mlx_roformer.enabled(device) is expected
+
+
+@pytest.mark.parametrize("version", ["13.7.6", "", "unknown"])
+def test_worker_and_settings_reject_unsupported_macos(monkeypatch, version):
+    monkeypatch.setattr(mac_hardware.sys, "platform", "darwin")
+    monkeypatch.setattr(mac_hardware.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(mac_hardware.platform, "mac_ver", lambda: (version, (), "arm64"))
+    monkeypatch.setenv("STEMDECK_MLX_ROFORMER", "1")
+    assert not mac_hardware.mlx_roformer_available(["mps", "cpu"])
+    assert not mlx_roformer.enabled("mps")
 
 
 def test_mlx_dispatch_preserves_request(monkeypatch):

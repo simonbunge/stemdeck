@@ -11,13 +11,14 @@ import threading
 import time
 from pathlib import Path
 
-from app.core import memory, stem_models
+from app.core import mac_hardware, memory, stem_models
 from app.core.config import DEMUCS_MODEL, TIMEOUT_DEMUCS_STALL, TIMEOUT_MODEL_STALL
 from app.core.models import Job, JobCancelled, _set
 from app.core.registry import set_proc
 from app.core.settings import (
     deformer_policy,
     get_demucs_device,
+    get_mlx_roformer,
     get_separation_quality,
     get_stem_model_choices,
     resolve_stem_models,
@@ -205,6 +206,17 @@ WORKER = idle_unload.register(
 )
 
 
+def unload_if_mlx_changed() -> None:
+    """Called on save and again after a job, in case it was busy at save time."""
+    if _worker.get("mlx_roformer", False) != get_mlx_roformer():
+        try:
+            WORKER.unload_if_idle(0)
+        except OSError:
+            # A completed separation stays successful. The next job also
+            # checks the startup setting before it can reuse a worker.
+            logger.exception("could not stop the separation worker after an MLX change")
+
+
 def shutdown_worker() -> None:
     """Stop the worker at server shutdown, even under a running job: the
     runner reads that as an interruption (jobqueue.is_stopping), not a
@@ -245,6 +257,9 @@ def _get_worker(device: str) -> subprocess.Popen:
     # exits when we are gone, so it cannot be left holding a GPU after a kill
     # that ran no cleanup (SIGKILL, Force Quit, Task Manager, a crash).
     env["STEMDECK_PARENT_PID"] = str(os.getpid())
+    # Always override an inherited opt-in when the user turned it off.
+    mlx = _worker.get("mlx_roformer", False) and mac_hardware.mlx_roformer_available([device])
+    env["STEMDECK_MLX_ROFORMER"] = "1" if mlx else "0"
     # Pin the child's stdio encoding to match what the parent now decodes with.
     # Without it a Windows child writes cp1252 while the parent reads utf-8, so
     # the mismatch simply moves rather than being fixed. Demucs and audio-
@@ -695,8 +710,18 @@ def separate(
 
     Holds the worker in use for the whole call, the CPU retry included, so the
     idle timer never stops it under a job (#975)."""
-    with WORKER.in_use():
-        return _separate(job, source, job_dir, quality, plan, stand_in=stand_in)
+    try:
+        with WORKER.in_use():
+            # One job at a time under _pipeline_lock. Keep the preference
+            # across worker deaths and retries, and check it before reuse
+            # even if the save's idle unload has not run yet.
+            mlx = get_mlx_roformer()
+            if _worker.get("mlx_roformer", False) != mlx:
+                _kill_worker()
+                _worker["mlx_roformer"] = mlx
+            return _separate(job, source, job_dir, quality, plan, stand_in=stand_in)
+    finally:
+        unload_if_mlx_changed()
 
 
 def _separate(

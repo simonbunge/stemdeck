@@ -13,6 +13,7 @@ at startup), so the Settings UI can change them without a restart:
 - `export_sample_rate` — sample rate for exported mixes/regions (WAV/FLAC/MP3).
 - `demucs_device`     — compute device for separation: auto | cuda | mps | cpu.
 - `separation_quality` — demucs shift-averaging: standard | best (2x slower).
+- `mlx_roformer`      — opt in to MLX for compatible RoFormers on MPS.
 - `stem_models`       - the model per stem: {stem: "auto" | a model id}.
 - `speed_test`        - the last hardware speed test's result (saved by the test).
 - `idle_unload_minutes` - idle minutes before the separation models unload (0 never).
@@ -1023,6 +1024,29 @@ def set_separation_quality(value: str) -> str:
         _ensure()["separation_quality"] = choice
         _save()
         return choice
+
+
+def get_mlx_roformer() -> bool:
+    """An explicit choice in Settings takes precedence over the source-run flag."""
+    with _LOCK:
+        default = os.environ.get("STEMDECK_MLX_ROFORMER") == "1"
+        return _ensure().get("mlx_roformer", default) is True
+
+
+def set_mlx_roformer(value: bool) -> bool:
+    """Return whether the worker's startup setting changed."""
+    with _LOCK:
+        state = _ensure()
+        changed = get_mlx_roformer() != value
+        if state.get("mlx_roformer") is value:
+            return False
+        previous = state.copy()
+        state["mlx_roformer"] = value
+        if not _save():
+            state.clear()
+            state.update(previous)
+            raise OSError("Could not save the MLX setting")
+        return changed
 
 
 # ── stem_models ──

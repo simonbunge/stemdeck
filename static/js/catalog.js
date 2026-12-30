@@ -5775,6 +5775,10 @@ async function wireGeneralSettings(overlay) {
   const deviceCopyStatus = overlay.querySelector(".set-device-copy-status");
   let deviceDiagnostics = "";
   const qualitySel = overlay.querySelector(".set-separation-quality");
+  const mlxInput = overlay.querySelector(".set-mlx-roformer");
+  const mlxRow = overlay.querySelector(".mlx-roformer-row");
+  const mlxMsg = overlay.querySelector(".mlx-roformer-msg");
+  let lastMlx = false;
   const idleUnloadInput = overlay.querySelector(".set-idle-unload");
   const idleUnloadDesc = overlay.querySelector(".set-idle-unload-desc");
   const idleUnloadMsg = overlay.querySelector(".idle-unload-msg");
@@ -5842,6 +5846,11 @@ async function wireGeneralSettings(overlay) {
     if (sampleRateSel && d.export_sample_rate) sampleRateSel.value = String(d.export_sample_rate);
     if (portInput && d.port) portInput.value = String(d.port);
     if (qualitySel && d.separation_quality) qualitySel.value = d.separation_quality;
+    if ("mlx_roformer_available" in d && mlxRow) mlxRow.hidden = !d.mlx_roformer_available;
+    if (mlxInput && typeof d.mlx_roformer === "boolean") {
+      lastMlx = d.mlx_roformer;
+      mlxInput.checked = lastMlx;
+    }
     // Read the key, not truthiness: 0 (never unload) is a real value.
     if (idleUnloadInput && Number.isInteger(d.idle_unload_minutes)) {
       lastIdleUnload = d.idle_unload_minutes;
@@ -6043,6 +6052,16 @@ async function wireGeneralSettings(overlay) {
   });
   qualitySel?.addEventListener("change", () => {
     post({ separation_quality: qualitySel.value });
+  });
+  mlxInput?.addEventListener("change", async () => {
+    mlxInput.disabled = true;
+    if (mlxMsg) mlxMsg.textContent = "";
+    const data = await post({ mlx_roformer: mlxInput.checked });
+    if (!data || typeof data.mlx_roformer !== "boolean") {
+      mlxInput.checked = lastMlx;
+      if (mlxMsg) mlxMsg.textContent = i18nT("settings.mlx.saveFailed");
+    }
+    mlxInput.disabled = false;
   });
   const showIdleUnloadMsg = (key, vars, isError) => {
     if (!idleUnloadMsg) return;
@@ -6834,6 +6853,14 @@ function openLibraryEditor() {
                 <option value="standard" data-i18n="settings.quality.standard">Standard</option>
                 <option value="best" data-i18n="settings.quality.best">Best (2× slower)</option>
               </select>
+            </div>
+            <div class="settings-row mlx-roformer-row" hidden>
+              <div class="settings-row-text">
+                <div class="settings-row-title" data-i18n="settings.mlx.title">Use MLX for compatible RoFormer models</div>
+                <div class="settings-row-desc" data-i18n="settings.mlx.desc">Applies to the next separation. Demucs and DeFormer are unchanged.</div>
+                <div class="settings-row-desc mlx-roformer-msg" role="status" aria-live="polite"></div>
+              </div>
+              <input type="checkbox" class="set-mlx-roformer" aria-label="Use MLX for compatible RoFormer models" data-i18n-aria-label="settings.mlx.title" />
             </div>
             <div class="settings-row">
               <div class="settings-row-text">

@@ -377,17 +377,29 @@ run has no memory cap of its own; the parameter limit is the guard there.
 
 ## Experimental MLX execution on Apple Silicon
 
-For a source checkout with native arm64 Python and a Metal-capable Mac, run
-
-```sh
-uv sync --frozen --extra mlx --extra dev
-STEMDECK_MLX_ROFORMER=1 ./run.sh start
-```
+In the native Apple Silicon app on macOS 14 or later, open **Settings →
+Separation** and check **Use MLX for compatible RoFormer models**. It starts
+off. The checkbox is hidden on macOS 13, Intel and Rosetta builds, and
+installations without MPS or the optional packages.
 
 Select MPS (or Auto when it picks MPS) and an existing BS-RoFormer or
-Mel-Band RoFormer, including Kim. The flag leaves the Auto model choices
-alone. The standard desktop runtime does not include this optional extra.
-Restart without the flag to return to PyTorch. CPU jobs are unaffected.
+Mel-Band RoFormer, including Kim. Changing the checkbox retires the worker
+after any active separation finishes. The next separation starts a fresh
+worker. Model choices, CPU jobs, Demucs and DeFormer are unchanged.
+
+Only the macOS arm64 runtime builder installs the pinned wheels. For a
+source checkout with native arm64 Python on macOS 14 or later, run
+
+```sh
+uv sync --frozen --extra dev
+uv pip install --no-deps --require-hashes -r packaging/macos/requirements-mlx.txt
+uv pip check
+./run.sh start
+```
+
+Repeat the install after an exact `uv sync`, which removes these extra
+packages. For source runs, `STEMDECK_MLX_ROFORMER=1` supplies the initial
+preference until you save a choice in Settings.
 
 The worker converts validated weights in memory once per pass. It uses the
 same input STFT as PyTorch to preserve the response to padding and silence.
@@ -405,8 +417,8 @@ number of hops stay on PyTorch.
 To compare warm batches with identical inputs on both backends, run
 
 ```sh
-uv run --frozen --extra mlx python -m scripts.bench_roformer_mlx --sw-size --runs 5
-uv run --frozen --extra mlx python -m scripts.bench_roformer_mlx --kim-size --runs 5
+uv run --no-sync python -m scripts.bench_roformer_mlx --sw-size --runs 5
+uv run --no-sync python -m scripts.bench_roformer_mlx --kim-size --runs 5
 ```
 
 Both commands use random weights and audio with a fixed seed. Use
@@ -421,7 +433,7 @@ directory containing the existing LumaBeat `bs_roformer_sw.safetensors` and
 `bs_roformer_sw_config.json` files. Use a trusted copy of the model.
 
 ```sh
-uv run --frozen --extra mlx python -m scripts.bench_roformer_song /path/to/bs-roformer-sw
+uv run --no-sync python -m scripts.bench_roformer_song /path/to/bs-roformer-sw
 ```
 
 This generates four minutes with the same deterministic signal generator
